@@ -81,7 +81,8 @@ Reporting change: **USD per task becomes `gpu_seconds` per task plus a published
 (e.g. "$0.78/h equivalent if rented"), so cost-per-successful-task stays comparable with the API-based
 literature without pretending we spent money. Token counts are still logged (they drive latency).
 
-Design-time estimate, single 24 GB GPU, ~8B-class model, text-only observations (D4):
+Design-time estimate **assuming ~1×24 GB GPU and an ~8B-class model** (both unconfirmed —
+D1 details say the specs are unknown until `doctor` reports them; see §10), text-only observations (D4):
 per run ≈ 42k prefilled + ~2.5k decoded tokens; 12 steps; browser+site ≈ 15–25 s.
 
 | Serving concurrency | effective wall-clock/run | 288-run primary grid | 432-run full set |
@@ -124,7 +125,7 @@ artifacts live there too. `scripts/bootstrap_env.sh` therefore becomes **two** s
 `doctor` command that prints host RAM/cores, Chromium revision, model revision and endpoint reachability
 before any grid starts.
 
-## 6. What I still need to know (asked via the question UI)
+## 6. What I still needed to know (answered — see §9)
 
 1. **GPU box specs** — GPU count/model/VRAM, host RAM/cores, and whether it has Docker + ≥16 GB RAM
    (matters for model size choice and, later, for whether a WebArena replication becomes possible).
@@ -156,3 +157,113 @@ before any grid starts.
 MIT for code / CC-BY-4.0 for data (D9/D7), no CI initially, no `pandas`/`scipy`/`openai` SDK, exact
 `playwright==1.57.0` pin with `apt chromium` fallback, `git init` left to you, text-only agent input,
 manual labelling only (no LLM failure classifier), and the rule that AVR is not built before Phase 7.
+
+
+---
+
+## 9. Second-round answers (recorded 2026-11-23)
+
+| Question | Your answer | Design consequence |
+|---|---|---|
+| GPU box specs | **Unknown — check later** | I must not hardcode a model or a concurrency number. Phase 1 ships a **`brl doctor`** probe that measures the box and emits one pasteable JSON report. §4's estimates stay *assumption-labelled* until that report exists. |
+| Serving stack + model | **You pick and justify** | I will propose an exact stack + model + quantisation in **`docs/adr/0002-model-and-serving.md`**, derived from the §10 rule and verified against live HuggingFace metadata (reachable from this sandbox) rather than from memory. **You approve the ADR before any experiment runs** — model identity is part of the pre-registration freeze, so it cannot be a silent choice. |
+| Where browser + site run | **Everything on the GPU box** | Single-host design: `bootstrap_run.sh` installs Chromium + deps + site deps + server there; this sandbox keeps only development, mock-LLM tests, labelling and analysis. |
+| Reachability | **No — git clone there, run locally** | Human-mediated execution loop. Everything below in §11 is designed around it. |
+
+Net new property of the project: **experiments execute on a machine I cannot touch, through you.**
+That is workable, but it changes what "done" means for several phases — a phase is not complete until
+its remote bring-up commands have been *sent to you* and a `doctor`/pilot report has come back.
+
+## 10. Model selection procedure (so "you pick" stays accountable, not arbitrary)
+
+**Decision rule** (applied to the `doctor` report, then frozen in ADR-0002):
+
+1. **Eligibility:** largest *instruction-tuned, permissively licensed* (Apache-2.0/MIT) open model that
+   (a) fits in reported free VRAM at the chosen quantisation with ≥ 8k context, (b) sustains
+   **≥ 12 tokens/s per stream** at the target concurrency, and (c) exposes reliable structured/JSON output
+   through the OpenAI-compatible endpoint (our action format is JSON; free-text action parsing would add
+   a confound we can avoid).
+2. **Tiers** (both are free now, so a two-model design costs time only — this is *how* we address the
+   "is the layer only useful for weak models?" confound flagged in D1 option A):
+   - **Tier 1 — main grid:** a ~8B-class instruct model (candidate families: Qwen3-8B / Llama-3.1-8B /
+     Gemma-3-12B class, subject to live availability + licence + quantisation checks).
+   - **Tier 2 — generality slice (~64 runs):** the largest that fits comfortably; preferred a
+     ~30B-class MoE with small active parameter count (good throughput on one 24 GB card) if the box
+     can't hold it, fall back to a 12–14B model.
+3. **Fallback ladder if the box is smaller than assumed:** ≥24 GB → plan as written · 12–16 GB → 4B-class
+   Tier 1 at concurrency 1–2, and **D5 must be re-opened** because a serial weak model roughly triples
+   wall-clock · ≤8 GB or no usable CUDA/MPS device → contingency is D1 option A (your API key) or option
+   C (mock/scripted only), which I will state plainly as a scope reduction, not a silent substitution.
+4. **OS fork:** Linux + NVIDIA → vLLM (OpenAI-compatible server, continuous batching). macOS → Ollama
+   (Metal) or LM Studio — throughput/usage-field differences handled by the client adapter, but
+   concurrency 1 by default and `serving_config_hash` records it. Linux-but-no-CUDA → Ollama CPU is
+   *not* acceptable for the grid (throughput floor fails); that path triggers the fallback in 3.
+5. **Freeze point:** ADR-0002 approved → model id, revision, quantisation, context length, sampling
+   config, serving stack version and concurrency written into `configs/experiments/p0_main.yaml` and
+   hashed into the pre-registration. Any later change = new experiment id, never an edit in place.
+
+Deliberately **not** choosing now: naming a specific model before measuring the box would be guessing,
+and if the numbers in §4 turn out wrong I would rather discover it in week 1 from a 10-second report
+than in Phase 6 from a half-finished grid.
+
+## 11. Handover protocol for a machine I cannot reach
+
+Because you run the grid yourself, every remote step must be (i) one pasteable block, (ii) self-checking,
+and (iii) produce a single file I can reason about.
+
+**You run on the box (once, week 1):**
+```bash
+git clone <repo> && cd <repo>
+./scripts/bootstrap_run.sh          # detects OS/arch/GPU/RAM/cores; installs pinned deps; idempotent
+python -m brl doctor --json > doctor.json   # one pasteable capability+version report
+```
+**What `doctor.json` contains** (this is how the unknowns in §9 become facts): OS/distro/kernel, CPU
+cores, RAM free, GPU name/VRAM/driver/CUDA (via `nvidia-smi` if present, graceful absence), Python
+version, installed package versions vs pins, **Chromium revision actually installed and launchable**
+(it launches a real page and screenshots it), `127.0.0.1` reachability of BRL-Site after a scripted
+reset, model endpoint reachability + reported model id + tokens/s micro-benchmark, disk free for
+`data/`, and a pass/fail per check with remediation hints.
+
+**What I need back per phase:** `doctor.json` → then, after runs: `brl exp export --exp-id <id>`
+producing `brl-<id>.tar.zst` + `SHA256SUMS` + `manifest.jsonl` (runs.sqlite, all artifacts, the exact
+configs/hashes used) — attach it in chat or drop it in the workspace; `data/` stays out of git.
+
+Design commitments this forces (cheap now, expensive later):
+- **analysis must run from the export alone** (the export carries the schema + config + taxonomy version),
+  so nothing depends on state living on the run host;
+- **every remote phase is one command**, not a sequence I have to shepherd (`make remote-pilot`,
+  `make remote-grid`) with resumable progress written to the DB after each run, so a partial grid is
+  still a valid partial result;
+- **local-first validation:** all of Phases 2–4 and 8 are provable here with scripted gold policies and a
+  mock OpenAI-compatible server, so the box is only ever asked to do the thing it uniquely can: serve the
+  model;
+- **environment-drift check:** `doctor` compares this sandbox's and the run host's pinned versions
+  (esp. the Playwright/Chromium revision from recon §5) and fails if they differ beyond tolerance —
+  otherwise a trace measured on one Chromium is not comparable to a trace measured on another.
+
+## 12. New risks added by the remote/air-gapped setup
+
+| ID | Risk | Mitigation |
+|---|---|---|
+| R-11 | Box is weaker than assumed (no CUDA, ≤12 GB VRAM, low RAM) | §10.3 fallback ladder; **re-open D5 explicitly** rather than quietly degrading concurrency |
+| R-12 | OS isn't Linux → vLLM unavailable | §10.4 fork; adapter normalises usage fields; concurrency recorded in the hash; throughput floor is the gate, not preference |
+| R-13 | Human-mediated iteration is slow (round trips cost days, not minutes) | every remote action = one pasteable command; nothing needs remote debugging; all logic covered by local mock-based tests before it is ever sent |
+| R-14 | Trace incomparability between dev sandbox and run host (different Chromium) | `doctor` version-tolerance gate; artifacts store the revision per run |
+| R-15 | Partial grid abandoned mid-way (your time is the constraint) | append-only, resumable runner; partial results are reportable as partial with the completion matrix shown — never silently truncated |
+| R-16 | Artifacts never make it back (or arrive corrupted) | tarball + `SHA256SUMS` + `manifest.jsonl`; export size printed before you copy it |
+
+## 13. Effect on the Phase 1 plan (still not started — awaiting your approval)
+
+Phase 1 deliverables, revised in light of §9–§11 (~14 files, no feature code):
+1. repo skeleton, `pyproject.toml` + exact pins (`playwright==1.57.0`, `numpy<2.5`), `make check`;
+2. `scripts/bootstrap_dev.sh` (**this** sandbox: apt deps + venv + pinned playwright + Chromium rev 1200)
+   and **the verified local Chromium smoke test** — still the phase's main de-risking act, because it
+   proves the pinned browser actually launches and screenshots here;
+3. `scripts/bootstrap_run.sh` + `python -m brl doctor --json` (capability/version probe for the remote box)
+   — the artifact I need *you* to run first, whenever you're ready, with zero dependency on later phases;
+4. config loader + logging + id scheme + `docs/adr/0001-playwright-pin.md` (the CDN finding) and the
+   `0002-model-and-serving.md` **template**, left empty until `doctor.json` exists;
+5. pytest wiring + foundation tests (config round-trip, id uniqueness, log redaction of key-like values).
+
+If you approve Phase 1, item 3's script is the one I'd like in your hands earliest, since it converts
+three of the open unknowns (GPU, OS, throughput) into facts with one pasteable block.
