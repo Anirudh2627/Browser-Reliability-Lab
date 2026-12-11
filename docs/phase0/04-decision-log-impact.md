@@ -15,7 +15,7 @@ pre-registration story (§4.3 R-A2 of the design doc).
 | **D1** | Model provider | **Self-hosted open model on your GPU machine** | resolves the blocking item; **changes where Phases 5–9 execute** |
 | **D2** | Benchmark | **BRL-Site primary + MiniWoB++ transfer slice** (hybrid, as recommended) | unchanged from recommendation |
 | **D4** | Observation modality | **Text only** (pruned accessibility/DOM digest) | unchanged from recommendation |
-| **D5** | Scale | **24 tasks × k=3 (~290 runs)** | **smaller than my recommendation** — consequences in §3 |
+| **D5** | Scale | **24 tasks × k=3** (frozen §3.1) | **smaller than my recommendation** — consequences in §3; primary analysis pre-declared preliminary |
 | D3 | Execution target | implied: **experiments move to the GPU machine**, this sandbox stays the development host | needs the specifics in §5 |
 | D6–D9 | Tooling / git / publication / licence | my proposed defaults accepted by silence, **not** explicitly confirmed | please veto any you dislike |
 
@@ -74,6 +74,33 @@ Also required by the smaller set: **stratify the 24 tasks explicitly** rather th
 proportionally — proposed allocation C1×5, C2×3, C3×3, C4×3, C5×3, C6×3, C7×2, C8×2, with
 `verifier_domain` targets 12 / 7 / 5 (levels 1/2/3) and ≥6 tasks rated `hard`. Assignment happens at
 authoring time, double-reviewed, frozen pre-baseline (R-A2/R-A3 unchanged).
+
+### 3.1 Frozen at Phase 1 (2026-11-23)
+
+**k = 3 is FROZEN.** The `reps = 3` I recommended in the second round (with a pre-declared escalation
+trigger) is the value carried into `configs/default.toml` (`[experiment] reps = 3`,
+`meta.phase = 1`), and it is the number the run budget is computed from: **240 primary runs**
+(24 tasks × 3 reps × 2 primary conditions A/C → 144, + 72 for condition B, + 24 clean-site controls),
+plus ~40 MiniWoB++ transfer runs — see §4 for the GPU-hour model.
+
+Why the escalation trigger was *not* pulled:
+
+- The trigger was **"if the run-rate on your hardware turns out cheap"**, and it cannot be evaluated
+  yet: inference throughput is a measured quantity that only exists after `brl doctor --probe-llm`
+  runs on the experiment host (ADR-0002 is still open). Freezing now at the declared value keeps the
+  pre-registration honest; raising k later would be a post-hoc response to a result, which R-A4
+  forbids. Raising it is only permitted **before the first baseline run is labelled**, and must be
+  recorded here as a dated amendment with the run-rate measurement that justified it.
+- `experiment.reps != 3` is a **warning, not an error**, in config validation (`config.integrity`),
+  so a documented deviation is possible but never silent: the value participates in
+  `env_config_hash`, meaning any change to k is visible in every trace's config hash.
+
+Consequences that remain binding, unchanged by the freeze: the primary A-vs-C comparison has
+**power ≈ 0.39** for a 10 pp effect (72 paired units, exact McNemar), so Phase 9's headline wording is
+**preliminary/descriptive**, no significance claim is made from the primary grid alone, and the
+failure-mode distribution (Phase 7) stays the study's main output. If the post-`doctor` run-rate
+supports it, the k=6 amendment for A-vs-C only (72 → 144 paired units, power ≈ 0.73) is the first
+option to propose — *as an amendment here, before any labelling*.
 
 ## 4. Revised cost & runtime model (GPU-hours replace dollars)
 

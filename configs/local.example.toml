@@ -1,0 +1,14 @@
+# Copy to configs/local.toml (git-ignored) on the machine that runs experiments.
+# This is the ONLY place an endpoint belongs. Do not put keys here.
+
+# [llm]
+# base_url = "http://127.0.0.1:8000/v1"     # vLLM OpenAI-compatible server
+# model = "<exact served model id from ADR-0002>"
+# api_key_env = "BRL_LLM_API_KEY"            # or "EMPTY" for a local server that ignores auth
+# concurrency = 4                            # identical across ALL conditions
+
+# [browser]
+# headless = true
+
+# Then:  python -m brl doctor --json > doctor.json
+# and send doctor.json back for review before any grid is started.

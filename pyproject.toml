@@ -1,0 +1,93 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brl"
+version = "0.1.0"
+description = "Browser Reliability Lab — empirical failure analysis of browser agents and a model-agnostic runtime reliability layer."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Browser Reliability Lab authors" }]
+keywords = ["browser-agents", "web-agents", "evaluation", "reliability", "failure-analysis"]
+classifiers = [
+  "Programming Language :: Python :: 3.11",
+  "Intended Audience :: Science/Research",
+  "Operating System :: POSIX :: Linux",
+]
+
+# Base install stays deliberately tiny. Every dependency here must be justified in
+# docs/dev/conventions.md ("Dependency policy"). playwright is 1.57.0 and NOT the latest:
+# see docs/adr/0001-playwright-pin.md (Chromium builds rev >=1208 are not fetchable from
+# this environment).
+dependencies = [
+  "playwright==1.57.0",
+  "pydantic>=2.9,<3",
+  "httpx>=0.27,<0.29",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<10",
+  "ruff==0.17.6",
+]
+# Installed from Phase 10 (analysis/reporting) onward. numpy<2.5 because numpy 2.5+ requires
+# Python >=3.12 and this project targets 3.11 (measured in Phase 0 recon).
+analysis = [
+  "matplotlib>=3.9,<3.12",
+  "numpy<2.5",
+]
+
+[project.scripts]
+brl = "brl.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+brl = ["py.typed"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+  "E", "F", "W",     # pycodestyle/pyflakes
+  "I",               # isort
+  "UP",              # pyupgrade
+  "B",               # bugbear
+  "SIM",             # simplify
+  "C4",              # comprehension rules
+  "RET",             # return-structure hygiene
+  "PTH",             # prefer pathlib over os.path
+  "RUF",
+  "T20",             # no print() in library code (CLI uses the logger / sys.stdout deliberately)
+]
+ignore = [
+  "E501",  # line length handled by the formatter
+  "RET504",  # cosmetic
+  "SIM108",  # ternary-vs-if readability is judgement
+]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/*" = ["T20"]   # bootstrap scripts echo human instructions
+"tests/*" = ["T20", "S", "PLR2004"]
+"src/brl/cli.py" = ["T20"]  # CLI output is intentionally printed
+"docs/*" = ["ALL"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config -m 'not network'"
+markers = [
+  "unit: fast, no browser, no network",
+  "integration: touches the local filesystem or a real subprocess",
+  "browser: launches Chromium (needs the pinned Playwright browser + system libs)",
+  "network: reaches an external host — excluded by default, run explicitly",
+  "slow: > 5 s; skipped in the default `make check`",
+]
+filterwarnings = ["error::DeprecationWarning:brl.*"]
+log_cli_level = "WARNING"

@@ -1,0 +1,49 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# --- Secrets and local, unversioned configuration (never commit) ---
+.env
+.env.*
+configs/local.toml
+*.token
+*.key
+
+# --- Experiment data: runs, traces, artifacts. Synthetic data only, but large and
+#     host-specific; published as a versioned export, never as loose files in git.
+#     `data/*` (not `data/`) so that data/.gitkeep can stay tracked. ---
+data/*
+!data/.gitkeep
+# One deliberate exception: the doctor's rendered smoke PNG is Phase 1's evidence that the pinned
+# Chromium actually paints (docs/phase1/00-foundation-record.md §3). 6 KB, synthetic, no secrets.
+!data/artifacts/doctor-smoke.png
+doctor.json
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.tar.zst
+*.zst
+
+# --- Browser binaries live in ~/.cache/ms-playwright on purpose: they must NOT go into
+#     the workspace snapshot (see docs/adr/0001-playwright-pin.md). ---
+.playwright-browsers/
+
+# --- Sandbox/agent scratch, never part of the research artifact ---
+.arena/
+
+# --- Editors / OS ---
+.idea/
+.vscode/
+.DS_Store
+
+# --- Generated analysis output (regenerate with `make plots`) ---
+docs/results/figures/
